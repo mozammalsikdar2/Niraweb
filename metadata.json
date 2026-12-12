@@ -1,0 +1,6 @@
+{
+  "name": "Nira AI",
+  "description": "A modern, zero-cost multi-model AI workspace supporting Pollinations AI, Google Gemini 2.5 Flash, Groq (Llama 3.3 & DeepSeek R1), and OpenRouter free models.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

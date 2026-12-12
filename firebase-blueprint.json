@@ -1,0 +1,241 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user profile stored under /users/{userId}. Strictly owner-only read and write.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User display name from Google sign-in."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified user email address (PII, strictly owner-only)."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional profile avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "CloudChat": {
+      "title": "CloudChat",
+      "description": "Cloud-synced AI conversation thread belonging to a user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique chat session identifier."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who owns this chat."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Conversation title."
+        },
+        "modelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Last active AI model identifier."
+        },
+        "messages": {
+          "type": "array",
+          "description": "Ordered list of conversation messages (bounded to 120 entries, without large base64 blobs)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the chat was first synced."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest sync update."
+        }
+      },
+      "required": ["id", "ownerId", "title", "modelId", "messages", "createdAt", "updatedAt"]
+    },
+    "CloudApp": {
+      "title": "CloudApp",
+      "description": "Cloud-synced multi-file web application built inside Nira AI.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique saved app identifier."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who owns this app."
+        },
+        "chatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Originating chat ID."
+        },
+        "messageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Originating assistant message ID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Application display title."
+        },
+        "html": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500000,
+          "description": "Compiled runnable HTML document for instant preview."
+        },
+        "files": {
+          "type": "array",
+          "description": "Structured multi-file project source list (1 to 25 files)."
+        },
+        "publishedSlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Optional live published slug referencing /published_apps/{slug}."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when saved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": ["id", "ownerId", "chatId", "messageId", "title", "html", "files", "createdAt", "updatedAt"]
+    },
+    "PublishedApp": {
+      "title": "PublishedApp",
+      "description": "Publicly shareable live web app published with 1 click from Nira AI. Contains no PII.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Public URL slug matching the document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the creator who published this app."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Public creator display name."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Published app title."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 320,
+          "description": "Short public description of the published app."
+        },
+        "html": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500000,
+          "description": "Compiled runnable HTML bundle."
+        },
+        "files": {
+          "type": "array",
+          "description": "Multi-file source bundle (1 to 25 files) for download or remixing."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when first published."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": ["id", "ownerId", "authorName", "title", "description", "html", "files", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account documents containing email and profile metadata."
+    },
+    "/users/{userId}/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/CloudChat" },
+      "description": "Private cross-device synced chat sessions scoped under each user."
+    },
+    "/users/{userId}/apps/{appId}": {
+      "schema": { "$ref": "#/entities/CloudApp" },
+      "description": "Private cross-device synced multi-file web apps scoped under each user."
+    },
+    "/published_apps/{slug}": {
+      "schema": { "$ref": "#/entities/PublishedApp" },
+      "description": "Publicly accessible published web apps addressable by unique share slug."
+    }
+  }
+}
