@@ -274,6 +274,7 @@ async function createServer() {
 
     let streamIterator: AsyncIterable<{ text?: string }> | null = null;
     let lastErrMessage = 'Gemini request failed.';
+    let lastErrStatus = 502;
 
     for (const modelName of candidateModels) {
       try {
@@ -323,11 +324,29 @@ async function createServer() {
         break;
       } catch (err) {
         lastErrMessage = err instanceof Error ? err.message : 'Gemini request failed.';
+        if (err && typeof err === 'object') {
+          const statusLike = err as {
+            status?: unknown;
+            statusCode?: unknown;
+            response?: { status?: unknown };
+          };
+          const candidateStatus =
+            typeof statusLike.status === 'number'
+              ? statusLike.status
+              : typeof statusLike.statusCode === 'number'
+                ? statusLike.statusCode
+                : typeof statusLike.response?.status === 'number'
+                  ? statusLike.response.status
+                  : null;
+          if (candidateStatus && candidateStatus >= 400 && candidateStatus <= 599) {
+            lastErrStatus = candidateStatus;
+          }
+        }
       }
     }
 
     if (!streamIterator) {
-      res.status(502).json({ fallback: true, error: lastErrMessage });
+      res.status(lastErrStatus).json({ fallback: true, error: lastErrMessage });
       return;
     }
 

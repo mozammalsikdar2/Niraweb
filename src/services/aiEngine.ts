@@ -44,6 +44,27 @@ export class ProviderError extends Error {
   }
 }
 
+function getHttpProviderError(status: number, provider: string): ProviderError {
+  if (status === 402) {
+    return new ProviderError(
+      `${provider} is out of credits or the workspace payment limit has been reached. Add credits or switch to another model.`
+    );
+  }
+  if (status === 429) {
+    return new ProviderError(
+      `${provider} is temporarily rate-limited. Wait a moment, then try again or switch models.`
+    );
+  }
+  if (status === 401 || status === 403) {
+    return new ProviderError(
+      `${provider} rejected the server credentials. The app owner should verify the API key and billing settings.`
+    );
+  }
+  return new ProviderError(
+    `${provider} returned HTTP ${status}. Please retry in a moment or switch models.`
+  );
+}
+
 type OpenAIMessageContent =
   | string
   | Array<
@@ -457,6 +478,7 @@ async function streamPollinationsText(
   const candidateModels = Array.from(
     new Set(rawCandidates.filter((m): m is string => Boolean(m && m.trim())))
   );
+  let lastResponseStatus = 0;
 
   for (const slug of candidateModels) {
     try {
@@ -488,6 +510,8 @@ async function streamPollinationsText(
         if (result.trim().length > 0) {
           return result;
         }
+      } else {
+        lastResponseStatus = openaiRes.status;
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError' && signal.aborted) {
@@ -539,6 +563,8 @@ async function streamPollinationsText(
         if (text) {
           return animateTextStream(text, onToken, signal, settings.smoothStreaming);
         }
+      } else {
+        lastResponseStatus = directRes.status;
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError' && signal.aborted) {
@@ -561,9 +587,7 @@ async function streamPollinationsText(
   )}?model=${encodeURIComponent(mapped.fallback)}`;
   const getRes = await fetchWithConnectTimeout(getUrl, { method: 'GET' }, 10000, signal);
   if (!getRes.ok) {
-    throw new ProviderError(
-      `The AI service returned HTTP ${getRes.status}. Please retry in a moment or switch models.`
-    );
+    throw getHttpProviderError(getRes.status || lastResponseStatus, 'Pollinations AI');
   }
   const fallbackText = (await getRes.text()).trim();
   return animateTextStream(fallbackText, onToken, signal, settings.smoothStreaming);
