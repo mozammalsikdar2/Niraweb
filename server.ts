@@ -3,12 +3,18 @@ import express, { Request, Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, HarmBlockThreshold, HarmCategory, ThinkingLevel } from '@google/genai';
+import { applicationDefault, cert, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
+import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
+import type { DecodedIdToken } from 'firebase-admin/auth';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const FIRESTORE_DATABASE_ID =
+  process.env.FIREBASE_DATABASE_ID || 'ai-studio-niraai-420959b2-c7a1-415f-aaec-26f0f424a19f';
 
 const ALLOWED_GEMINI_MODELS = new Set([
   'gemini-4-hydrogen',
@@ -28,11 +34,71 @@ const ALLOWED_INLINE_MIME_TYPES = new Set([
 ]);
 
 const SAFE_MODEL_SLUG_RE = /^[a-zA-Z0-9._:/-]{1,120}$/;
+const SAFE_ADMIN_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
 const PROXY_ENDPOINTS: Record<'groq' | 'openrouter', string> = {
   groq: 'https://api.groq.com/openai/v1/chat/completions',
   openrouter: 'https://openrouter.ai/api/v1/chat/completions',
 };
+
+interface AdminRequest extends Request {
+  adminIdentity?: DecodedIdToken;
+}
+
+function getAdminServices() {
+  const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT?.trim();
+  const existingApp = getApps().find((candidate) => candidate.name === 'nira-admin');
+  if (existingApp) {
+    return {
+      auth: getAdminAuth(existingApp),
+      db: getAdminFirestore(existingApp, FIRESTORE_DATABASE_ID),
+    };
+  }
+
+  const projectId =
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.GOOGLE_CLOUD_PROJECT ||
+    'fabled-tokenizer-mc9s2';
+  let credential;
+  if (serviceAccountJson) {
+    const serviceAccount = JSON.parse(serviceAccountJson) as {
+      project_id?: string;
+      private_key?: string;
+      client_email?: string;
+    };
+    if (!serviceAccount.project_id || !serviceAccount.private_key || !serviceAccount.client_email) {
+      throw new Error('Firebase service account is missing required fields.');
+    }
+    credential = cert({
+      projectId: serviceAccount.project_id,
+      privateKey: serviceAccount.private_key.replace(/\\n/g, '\n'),
+      clientEmail: serviceAccount.client_email,
+    });
+  } else {
+    credential = applicationDefault();
+  }
+
+  const app = initializeApp({ credential, projectId }, 'nira-admin');
+  return {
+    auth: getAdminAuth(app),
+    db: getAdminFirestore(app, FIRESTORE_DATABASE_ID),
+  };
+}
+
+function getAdminEmails(): Set<string> {
+  return new Set(
+    (process.env.ADMIN_EMAILS || '')
+      .split(',')
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+function timestampToMillis(value: unknown): number | null {
+  if (!value || typeof value !== 'object') return null;
+  const timestamp = value as { toMillis?: () => number };
+  return typeof timestamp.toMillis === 'function' ? timestamp.toMillis() : null;
+}
 
 interface SanitizedGeminiPart {
   text?: string;
@@ -166,6 +232,186 @@ async function createServer() {
         pollinations: true,
       },
     });
+  });
+
+  app.use('/api/admin', async (req: AdminRequest, res: Response, next) => {
+    const allowedEmails = getAdminEmails();
+    if (allowedEmails.size === 0) {
+      res.status(503).json({ error: 'Admin access is not configured on this deployment.' });
+      return;
+    }
+
+    const authorization = req.header('authorization') || '';
+    const match = authorization.match(/^Bearer\s+(.+)$/i);
+    if (!match) {
+      res.status(401).json({ error: 'Sign in with an administrator account.' });
+      return;
+    }
+
+    try {
+      const { auth: adminAuth } = getAdminServices();
+      const identity = await adminAuth.verifyIdToken(match[1], true);
+      const email = identity.email?.trim().toLowerCase();
+      if (!email || identity.email_verified !== true || !allowedEmails.has(email)) {
+        res.status(403).json({ error: 'This account is not authorized to use the admin console.' });
+        return;
+      }
+      req.adminIdentity = identity;
+      next();
+    } catch (error) {
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        typeof error.code === 'string' &&
+        error.code.startsWith('auth/')
+      ) {
+        res.status(401).json({ error: 'Your sign-in has expired. Sign in again.' });
+        return;
+      }
+      console.error('Admin authentication is unavailable:', error);
+      res.status(503).json({ error: 'Admin authentication is not configured correctly.' });
+    }
+  });
+
+  app.get('/api/admin/session', (req: AdminRequest, res: Response) => {
+    res.json({ email: req.adminIdentity?.email });
+  });
+
+  app.get('/api/admin/summary', async (_req: AdminRequest, res: Response) => {
+    try {
+      const { db } = getAdminServices();
+      const [users, conversations, savedApps, publishedApps] = await Promise.all([
+        db.collection('users').count().get(),
+        db.collectionGroup('chats').count().get(),
+        db.collectionGroup('apps').count().get(),
+        db.collection('published_apps').count().get(),
+      ]);
+      res.json({
+        users: users.data().count,
+        conversations: conversations.data().count,
+        savedApps: savedApps.data().count,
+        publishedApps: publishedApps.data().count,
+        providers: {
+          gemini: Boolean(process.env.GEMINI_API_KEY?.trim()),
+          groq: Boolean(process.env.GROQ_API_KEY?.trim()),
+          openrouter: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
+          pollinations: true,
+        },
+        adminAllowlistConfigured: getAdminEmails().size > 0,
+        firebaseAdminConfigured: Boolean(
+          process.env.FIREBASE_SERVICE_ACCOUNT?.trim() ||
+            process.env.GOOGLE_APPLICATION_CREDENTIALS ||
+            process.env.K_SERVICE
+        ),
+        projectId:
+          process.env.FIREBASE_PROJECT_ID ||
+          process.env.GOOGLE_CLOUD_PROJECT ||
+          'fabled-tokenizer-mc9s2',
+      });
+    } catch (error) {
+      console.error('Failed to load admin summary:', error);
+      res.status(500).json({ error: 'Could not load platform usage summary.' });
+    }
+  });
+
+  app.get('/api/admin/users', async (_req: AdminRequest, res: Response) => {
+    try {
+      const { auth: adminAuth } = getAdminServices();
+      const result = await adminAuth.listUsers(100);
+      res.json({
+        users: result.users.map((user) => ({
+          uid: user.uid,
+          email: user.email || '',
+          displayName: user.displayName || '',
+          disabled: user.disabled,
+          createdAt: user.metadata.creationTime || null,
+          lastSignInAt: user.metadata.lastSignInTime || null,
+        })),
+      });
+    } catch (error) {
+      console.error('Failed to load admin users:', error);
+      res.status(500).json({ error: 'Could not load user accounts.' });
+    }
+  });
+
+  app.post('/api/admin/users/:uid/status', async (req: AdminRequest, res: Response) => {
+    const { uid } = req.params;
+    if (!SAFE_ADMIN_ID_RE.test(uid) || typeof req.body?.disabled !== 'boolean') {
+      res.status(400).json({ error: 'A valid account ID and disabled status are required.' });
+      return;
+    }
+    if (uid === req.adminIdentity?.uid) {
+      res.status(400).json({ error: 'You cannot disable your own administrator account.' });
+      return;
+    }
+    try {
+      const { auth: adminAuth } = getAdminServices();
+      await adminAuth.updateUser(uid, { disabled: req.body.disabled });
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('Failed to update admin user status:', error);
+      res.status(500).json({ error: 'Could not update this account.' });
+    }
+  });
+
+  app.get('/api/admin/apps', async (_req: AdminRequest, res: Response) => {
+    try {
+      const { db } = getAdminServices();
+      const [savedSnapshot, publishedSnapshot] = await Promise.all([
+        db.collectionGroup('apps').orderBy('updatedAt', 'desc').limit(100).get(),
+        db.collection('published_apps').orderBy('updatedAt', 'desc').limit(100).get(),
+      ]);
+      res.json({
+        apps: savedSnapshot.docs.map((snapshot) => {
+          const data = snapshot.data();
+          return {
+            id: snapshot.id,
+            ownerId: typeof data.ownerId === 'string' ? data.ownerId : '',
+            title: typeof data.title === 'string' ? data.title : 'Untitled app',
+            publishedSlug:
+              typeof data.publishedSlug === 'string' ? data.publishedSlug : null,
+            updatedAt: timestampToMillis(data.updatedAt),
+          };
+        }),
+        publishedApps: publishedSnapshot.docs.map((snapshot) => {
+          const data = snapshot.data();
+          return {
+            id: snapshot.id,
+            ownerId: typeof data.ownerId === 'string' ? data.ownerId : '',
+            authorName: typeof data.authorName === 'string' ? data.authorName : 'Nira Builder',
+            title: typeof data.title === 'string' ? data.title : 'Untitled app',
+            description: typeof data.description === 'string' ? data.description : '',
+            updatedAt: timestampToMillis(data.updatedAt),
+          };
+        }),
+      });
+    } catch (error) {
+      console.error('Failed to load admin apps:', error);
+      res.status(500).json({ error: 'Could not load app records.' });
+    }
+  });
+
+  app.delete('/api/admin/published-apps/:id', async (req: AdminRequest, res: Response) => {
+    const { id } = req.params;
+    if (!SAFE_ADMIN_ID_RE.test(id)) {
+      res.status(400).json({ error: 'Invalid published app ID.' });
+      return;
+    }
+    try {
+      const { db } = getAdminServices();
+      const appRef = db.collection('published_apps').doc(id);
+      const appSnapshot = await appRef.get();
+      if (!appSnapshot.exists) {
+        res.status(404).json({ error: 'Published app was not found.' });
+        return;
+      }
+      await appRef.delete();
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('Failed to unpublish admin app:', error);
+      res.status(500).json({ error: 'Could not unpublish this app.' });
+    }
   });
 
   // Server-side Google Gemini streaming endpoint (Chat + Vision)

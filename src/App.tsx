@@ -25,6 +25,7 @@ import {
 } from './config/models';
 import { StudioTemplate } from './config/templates';
 import { ArtifactPanel } from './components/ArtifactPanel';
+import { AdminPanel } from './components/AdminPanel';
 import { ChatMessageList } from './components/ChatMessageList';
 import { CommandPalette } from './components/CommandPalette';
 import { DashboardView, DocumentationView } from './components/ManageViews';
@@ -37,6 +38,7 @@ import { Sidebar } from './components/Sidebar';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { WorkspaceLibraryView } from './components/WorkspaceLibraryView';
 import { auth } from './firebase';
+import { checkAdminAccess } from './services/adminApi';
 import { ProviderError, runAICompletion } from './services/aiEngine';
 import {
   deleteAppFromCloud,
@@ -158,6 +160,7 @@ export default function App() {
 
   // Firebase Auth, Cloud Sync & Live Published App state
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [cloudSyncing, setCloudSyncing] = useState(false);
@@ -338,7 +341,22 @@ export default function App() {
       setFirebaseUser(user);
       setAuthReady(true);
 
-      if (!user) return;
+      if (!user) {
+        setIsAdmin(false);
+        setActiveView((current) => (current === 'admin' ? 'workspace' : current));
+        return;
+      }
+      void checkAdminAccess()
+        .then((allowed) => {
+          setIsAdmin(allowed);
+          if (!allowed) {
+            setActiveView((current) => (current === 'admin' ? 'workspace' : current));
+          }
+        })
+        .catch(() => {
+          setIsAdmin(false);
+          setActiveView((current) => (current === 'admin' ? 'workspace' : current));
+        });
       setCloudSyncing(true);
       try {
         await ensureUserProfile(user);
@@ -1377,6 +1395,7 @@ export default function App() {
         authLoading={authLoading || !authReady}
         onSignInGoogle={() => void handleSignInGoogle()}
         onSignOut={() => void handleSignOut()}
+        isAdmin={isAdmin}
       />
 
       {/* Main Content Area + Optional Split-Screen Artifact Studio */}
@@ -1585,7 +1604,9 @@ export default function App() {
           </header>
 
           {/* Main Viewport: Dashboard / Docs / My Apps / Gallery OR Welcome Screen OR Active Chat */}
-          {activeView === 'dashboard' ? (
+          {activeView === 'admin' && isAdmin ? (
+            <AdminPanel />
+          ) : activeView === 'dashboard' ? (
             <main className="flex-1 overflow-y-auto">
               <DashboardView
                 chats={chats}

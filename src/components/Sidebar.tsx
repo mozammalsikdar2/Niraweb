@@ -22,6 +22,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Shield,
   ShieldCheck,
   Sun,
   Trash2,
@@ -69,6 +70,7 @@ interface SidebarProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   cloudUser: CloudUser | null;
+  isAdmin: boolean;
   cloudSyncing: boolean;
   authLoading: boolean;
   onSignInGoogle: () => void;
@@ -133,6 +135,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   theme,
   onToggleTheme,
   cloudUser,
+  isAdmin,
   cloudSyncing,
   authLoading,
   onSignInGoogle,
@@ -508,6 +511,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
                 <ChevronRight className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
               </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onNavigateView('admin');
+                    closeOnMobile();
+                  }}
+                  className={navItemClass(activeView === 'admin')}
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Shield className="h-4 w-4 shrink-0 text-blue-500 dark:text-blue-300" />
+                    <span>Admin console</span>
+                  </span>
+                  <ChevronRight className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+                </button>
+              )}
             </nav>
           </div>
         </div>

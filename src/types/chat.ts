@@ -114,7 +114,7 @@ export type ThemeMode = 'light' | 'dark';
 
 export type WorkspaceMode = 'auto' | 'chat' | 'builder' | 'image';
 
-export type WorkspaceView = 'workspace' | 'apps' | 'gallery' | 'dashboard' | 'docs';
+export type WorkspaceView = 'workspace' | 'apps' | 'gallery' | 'dashboard' | 'docs' | 'admin';
 
 export interface ProjectFile {
   path: string;
